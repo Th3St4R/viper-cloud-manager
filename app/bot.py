@@ -5,8 +5,11 @@ from .core import *
 log=logging.getLogger('viper')
 def esc(x): return html.escape(str(x))
 def ltr(x): return '\u2066'+esc(x)+'\u2069'
-def head(title,body=''): return '━━━━━━━━━━━━━━━━━━\n🐍 <b>VIPER CLOUD MANAGER</b>\n'+esc(title)+'\n━━━━━━━━━━━━━━━━━━\n\n'+body
-STATE={'draft':'در انتظار تایید','running':'در حال اجرا','completed':'موفق','partial':'نیازمند بررسی','cancelled':'متوقف','interrupted':'قطع‌شده','pending':'در انتظار','ok':'موفق','unchanged':'بدون تغییر','conflict':'تداخل','uncertain':'نامشخص'}
+def head(title,body=''):
+    brand='<b>VIPER CLOUD</b>  ·  مدیریت DNS'
+    return brand+'\n\n<b>'+esc(title)+'</b>'+('\n\n'+body.strip() if body.strip() else '')
+
+STATE={'draft':'در انتظار تأیید','running':'در حال اجرا','completed':'موفق','partial':'نیازمند بررسی','cancelled':'متوقف','interrupted':'قطع‌شده','pending':'در انتظار','ok':'موفق','unchanged':'بدون تغییر','conflict':'تداخل','uncertain':'نامشخص'}
 def status(s): return STATE.get(s,s)
 def rec_line(r): return f"<b>{ltr(r['name'])}</b> · {esc(r['type'])}\n<code>{esc(str(r.get('content',r.get('data','')))[:140])}</code> {'🟠' if r.get('proxied') else '⚪' if r.get('proxiable') else ''}"
 
@@ -32,8 +35,10 @@ class Bot:
     async def screen(self,u,title,body,rows=(),back=None):
         s=self.session(u); s.data.pop('watch',None); s.actions={}; s.input=None; s.expiry=time.time()+900; keyboard=[]
         rows=list(rows)
-        if back: rows.append([('⬅️ بازگشت',back)])
-        if title!='مدیریت هوشمند کلودفلیر': rows.append([('🏠 منوی اصلی',lambda:self.home(u))])
+        nav=[]
+        if back: nav.append(('‹ بازگشت',back))
+        if title!='مدیریت هوشمند کلودفلیر': nav.append(('⌂ منوی اصلی',lambda:self.home(u)))
+        if nav: rows.append(nav)
         for row in rows:
             buttons=[]
             for label,fn in row:
@@ -50,10 +55,28 @@ class Bot:
         if not force and self.cache and time.time()-self.cache_time<60: return self.cache
         zones=await self.cf.zones(); records=await self.cf.inventory(zones); self.cache=(zones,records); self.cache_time=time.time(); return self.cache
     async def home(self,u):
-        body='مدیریت امن دامنه‌ها و سرورها\n'; c=self.cache
-        if c: body+=f'\n🌐 دامنه‌ها: <b>{len(c[0])}</b>\n📋 رکوردها: <b>{len(c[1])}</b>\n🟠 پروکسی فعال: <b>{sum(bool(r.get("proxied")) for r in c[1])}</b>\n<i>آمار آخرین همگام‌سازی</i>'
-        else: body+='\n🔌 وضعیت اتصال: هنوز بررسی نشده'
-        await self.screen(u,'مدیریت هوشمند کلودفلیر',body,[ [('🌐 مدیریت دامنه‌ها',lambda:self.zones(u))], [('➕ ساخت ساب‌دامین',lambda:self.zones(u,mode='create')),('🔍 جست‌وجو',lambda:self.search(u))], [('⚡ تغییر گروهی IP',lambda:self.quick(u))], [('📊 لیست آدرس‌های IP',lambda:self.ips(u))], [('🛠 مدیریت گروهی DNS',lambda:self.bulk(u))], [('💾 بکاپ و بازیابی',lambda:self.backups(u))], [('📜 گزارش فعالیت‌ها',lambda:self.history(u)),('📊 آمار',lambda:self.stats(u))], [('⚙️ تنظیمات',lambda:self.settings(u)),('🔄 بروزرسانی',lambda:self.refresh(u))] ])
+        c=self.cache
+        if c:
+            body=(f'<b>خلاصه زیرساخت</b>\n\n'
+                  f'دامنه‌ها: <b>{len(c[0])}</b>  |  رکوردها: <b>{len(c[1])}</b>\n'
+                  f'پروکسی فعال: <b>{sum(bool(r.get("proxied")) for r in c[1])}</b>\n\n'
+                  '<i>آمار آخرین همگام‌سازی</i>')
+        else:
+            body='دامنه‌ها و آدرس‌های سرور را از یکجا مدیریت کنید.\n\n<i>برای دریافت آمار، به‌روزرسانی را بزنید.</i>'
+        await self.screen(u,'مدیریت هوشمند کلودفلیر',body,[
+            [('🌐 دامنه‌ها',lambda:self.zones(u))],
+            [('⚡ تغییر گروهی IP',lambda:self.quick(u))],
+            [('＋ ساخت رکورد',lambda:self.zones(u,mode='create')),('جست‌وجو',lambda:self.search(u))],
+            [('آدرس‌های IP',lambda:self.ips(u)),('ابزارهای DNS',lambda:self.bulk(u))],
+            [('پشتیبان و گزارش‌ها',lambda:self.storage_menu(u)),('تنظیمات',lambda:self.settings(u))],
+            [('↻ به‌روزرسانی آمار',lambda:self.refresh(u))]
+        ])
+    async def storage_menu(self,u):
+        await self.screen(u,'پشتیبان و گزارش‌ها','سوابق تغییرات، نسخه‌های پشتیبان و آمار زیرساخت.',[
+            [('نسخه‌های پشتیبان',lambda:self.backups(u))],
+            [('گزارش فعالیت‌ها',lambda:self.history(u))],
+            [('آمار زیرساخت',lambda:self.stats(u))]
+        ])
     async def refresh(self,u): await self.inventory(True); await self.home(u)
     async def stats(self,u):
         z,r=await self.inventory(True); counts=collections.Counter(x['type'] for x in r)
@@ -62,13 +85,13 @@ class Bot:
         try: v=await self.cf.verify(); conn=esc(v.get('status','unknown'))
         except CFError: conn='تایید نشد'
         await self.screen(u,'تنظیمات',f'🔌 وضعیت توکن: {conn}\n🔐 سطح دسترسی: {"فقط خواندن" if u in self.read_only else "مدیر"}\n🔔 مانیتورینگ: {self.monitor or "خاموش"} ثانیه\n\nتنظیم توکن، مدیران و مانیتورینگ از فایل محیطی VPS انجام می‌شود.',[[('🔄 تست اتصال',lambda:self.settings(u))]])
-    def page(self,items,p,fn,nav,size=8):
+    def page(self,items,p,fn,nav,size=6):
         n=max(1,(len(items)+size-1)//size); p=max(0,min(p,n-1)); rows=[[fn(x)] for x in items[p*size:(p+1)*size]]
         buttons=[]
         if p: buttons.append(('◀️',lambda:nav(p-1)))
         if p+1<n: buttons.append(('▶️',lambda:nav(p+1)))
         if buttons: rows.append(buttons)
-        return rows,f'صفحه {p+1} از {n} · {len(items)} مورد'
+        return rows, f'<b>{len(items)} مورد</b>  ·  صفحه {p+1} از {n}' if items else 'موردی پیدا نشد.'
     async def zones(self,u,p=0,mode='view',zones=None):
         if zones is None: zones=sorted(await self.cf.zones(),key=lambda z:z['name'])
         def pick(z): return self.create(u,z) if mode=='create' else self.domain(u,z)
@@ -95,7 +118,7 @@ class Bot:
         rows.append([('🗑 حذف رکورد',lambda:self.preview(u,'حذف رکورد',[operation_item(cur,action='delete')],lambda:self.record(u,cur,back)))])
         await self.screen(u,'جزئیات رکورد',rec_line(cur)+f'\nTTL: {esc(cur.get("ttl"))}\nدامنه: {ltr(cur["zone_name"])}\nتوضیح: {esc(str(cur.get("comment") or "—")[:300])}',rows,back=back)
     async def edit(self,u,r,back,patch=None):
-        patch=patch or {}; fields=['name','content','comment']+([] if r.get('proxied') else ['ttl'])+(['priority'] if r['type']=='MX' else [])
+        patch=patch or {}; labels={'name':'نام رکورد','content':'مقدار یا مقصد','comment':'توضیحات','ttl':'TTL','priority':'اولویت'}; fields=['name','content','comment']+([] if r.get('proxied') else ['ttl'])+(['priority'] if r['type']=='MX' else [])
         rows=[]
         for field in fields:
             async def askfield(f=field):
@@ -108,10 +131,10 @@ class Bot:
                         v=int(t); assert 0<=v<=65535,'اولویت نامعتبر'
                     else: v=t[:100]
                     await self.edit(u,r,back,{**patch,f:v})
-                await self.ask(u,'ویرایش '+f,'مقدار جدید را وارد کنید.',setfield,lambda:self.edit(u,r,back,patch))
-            rows.append([('✏️ '+field,askfield)])
+                await self.ask(u,'ویرایش '+labels[f],'مقدار جدید را وارد کنید.',setfield,lambda:self.edit(u,r,back,patch))
+            rows.append([(labels[field],askfield)])
         if patch: rows.append([('✅ پیش‌نمایش',lambda:self.preview(u,'ویرایش رکورد',[operation_item(r,patch)],lambda:self.edit(u,r,back,patch)))])
-        await self.screen(u,'ویرایش رکورد',rec_line(r)+'\n\nتغییرات: '+esc(json.dumps(patch,ensure_ascii=False)[:1000]),rows,back=lambda:self.record(u,r,back))
+        await self.screen(u,'ویرایش رکورد',rec_line(r)+'\n\n<b>تغییرات پیشنهادی</b>\n'+('\n'.join(esc(labels.get(k,k))+': '+esc(str(v)[:120]) for k,v in patch.items()) if patch else 'هنوز تغییری انتخاب نشده است.'),rows,back=lambda:self.record(u,r,back))
     async def create(self,u,z,typ=None):
         if typ is None:
             await self.screen(u,'ساخت رکورد',ltr(z['name'])+'\nنوع رکورد را انتخاب کنید.',[[(t,lambda t=t:self.create(u,z,t)) for t in TYPES[i:i+3]] for i in range(0,len(TYPES),3)],back=lambda:self.zones(u,mode='create')); return
@@ -136,7 +159,7 @@ class Bot:
             addr=ip(t); _,rr=await self.inventory(True); await self.select(u,[r for r in rr if r['type'] in ('A','AAAA') and same_ip(r.get('content',''),addr)],'ip',back=lambda:self.quick(u))
         async def manual():
             _,rr=await self.inventory(True); await self.select(u,[r for r in rr if r['type'] in ('A','AAAA')],'ip',back=lambda:self.quick(u))
-        await self.screen(u,'تغییر گروهی IP','⚡ جابجایی سرورها با چند کلیک\nفقط رکوردهای A و AAAA تغییر می‌کنند.',[[('🔍 جایگزینی بر اساس IP قدیمی',lambda:self.ask(u,'IP قدیمی','آدرس IP فعلی را وارد کنید.',old,lambda:self.quick(u)))],[('☑️ انتخاب دستی رکوردها',manual)],[('📊 گروه‌بندی بر اساس IP',lambda:self.ips(u))],[('📜 تاریخچه عملیات',lambda:self.history(u))]])
+        await self.screen(u,'تغییر گروهی IP','آدرس سرور را در چند رکورد هم‌زمان تغییر دهید.\n\n<i>فقط رکوردهای A و AAAA تغییر می‌کنند.</i>',[[('🔍 جایگزینی بر اساس IP قدیمی',lambda:self.ask(u,'IP قدیمی','آدرس IP فعلی را وارد کنید.',old,lambda:self.quick(u)))],[('☑️ انتخاب دستی رکوردها',manual)],[('📊 گروه‌بندی بر اساس IP',lambda:self.ips(u))],[('📜 تاریخچه عملیات',lambda:self.history(u))]])
     async def ips(self,u,p=0,rr=None):
         if rr is None: _,rr=await self.inventory(True)
         groups=collections.defaultdict(list)
@@ -213,13 +236,13 @@ class Bot:
             plan=[operation_item(r,{'proxied':mode=='proxy_on'} if mode!='delete' else {},'delete' if mode=='delete' else 'patch') for r in chosen]
             await self.preview(u,'عملیات گروهی',plan,lambda:nav(p))
         rows.extend([[('☑ همه نتایج',lambda:self.select(u,rr,mode,selected|{key(r) for r in filtered},p,back,query)),('⬜ پاک کردن انتخاب',lambda:self.select(u,rr,mode,set(),p,back,query))],[('🔍 فیلتر دامنه / نام / IP / نوع',lambda:self.ask(u,'فیلتر انتخاب','عبارت را وارد کنید.',search,lambda:nav(p))),('✖ حذف فیلتر',lambda:self.select(u,rr,mode,selected,0,back))],[('➡️ ادامه',nextstep)]])
-        await self.screen(u,'انتخاب رکوردها',f'{info}\n☑ انتخاب‌شده: <b>{len(selected)}</b>\nفیلتر: {esc(query or "همه")}',rows,back=back)
+        await self.screen(u,'انتخاب رکوردها',f'{info}\n\nانتخاب‌شده: <b>{len(selected)}</b>\nفیلتر: {esc(query or "همه")}',rows,back=back)
     async def preview(self,u,label,plan,back):
         if u in self.read_only: raise ValueError('دسترسی شما فقط خواندنی است.')
         if not plan: raise ValueError('هیچ رکورد قابل تغییر نیست.')
         jid=self.store.create_job(u,label,plan)
         domains=len({x['zone_id'] for x in plan}); body=f'عملیات: <b>{esc(label)}</b>\nرکوردها: <b>{len(plan)}</b>\nدامنه‌ها: {domains}\n💾 وضعیت قبلی ذخیره شد.\n\n'
-        for item in plan[:4]: body+=self.item_text(item)+'\n'
+        for item in plan[:4]: body+=self.item_text(item)+'\n\n'
         if len(plan)>4: body+=f'… و {len(plan)-4} رکورد دیگر\n'
         async def confirm():
             if any(x['action']=='delete' for x in plan) and len(plan)>1:
